@@ -5,6 +5,7 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Include="../Jellyfin.Plugin.YouTubeSync/Sync/ManagedLibrary.cs" />
     <Compile Include="../Jellyfin.Plugin.YouTubeSync/Sync/SyncSeasonLayout.cs" />
     <Compile Include="../Jellyfin.Plugin.YouTubeSync/Configuration/SourceDefinition.cs" />
     <Compile Include="../Jellyfin.Plugin.YouTubeSync/Metadata/VideoMetadata.cs" />

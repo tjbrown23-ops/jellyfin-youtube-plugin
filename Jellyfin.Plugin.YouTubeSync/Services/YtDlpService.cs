@@ -171,7 +171,7 @@ public class YtDlpService
         var entries = result?["entries"]?.AsArray();
         if (entries is null)
         {
-            return Array.Empty<JsonNode>();
+            throw new InvalidOperationException("Could not read the source. Skipping cleanup.");
         }
 
         var list = new List<JsonNode>(entries.Count);

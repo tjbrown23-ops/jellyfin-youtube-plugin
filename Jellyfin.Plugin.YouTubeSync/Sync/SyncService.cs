@@ -23,6 +23,8 @@ namespace Jellyfin.Plugin.YouTubeSync.Sync;
 /// </summary>
 public class SyncService
 {
+    private readonly SemaphoreSlim gate = new(1, 1);
+    private ManagedLibrary library = null!;
     private const int MaxPerSourceConcurrency = 4;
     private const int MinimumRetentionEntryScanCount = 25;
     private const int EstimatedUploadsPerDayForRetentionScan = 5;
@@ -52,33 +54,49 @@ public class SyncService
     /// <summary>Syncs all configured sources, reporting progress from 0–100.</summary>
     public async Task SyncAllAsync(IProgress<double> progress, CancellationToken cancellationToken)
     {
-        var config = Plugin.Instance?.Configuration;
-        if (config is null || config.Sources.Count == 0)
+        if (!await gate.WaitAsync(0, cancellationToken).ConfigureAwait(false))
+            throw new InvalidOperationException("A YouTube sync is already running.");
+        try
         {
-            _logger.LogInformation("No sources configured – skipping sync.");
-            progress.Report(100);
-            return;
-        }
+            var plugin = Plugin.Instance ?? throw new InvalidOperationException("Plugin unavailable.");
+            var config = plugin.Configuration;
+            var sources = config.Sources.ToArray();
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            library = new ManagedLibrary(config.LibraryBasePath, plugin.InventoryDirectory);
+            for (var i = 0; i < sources.Length; i++)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                await SyncSourceAsync(config, names, sources[i], progress, i * 100d / sources.Length,
+                    100d / sources.Length, cancellationToken).ConfigureAwait(false);
+            }
 
-        var sources = config.Sources;
-        for (var i = 0; i < sources.Count; i++)
-        {
             cancellationToken.ThrowIfCancellationRequested();
-            var sourceProgressBase = (double)i / sources.Count * 100;
-            var sourceProgressSpan = 100d / sources.Count;
-            await SyncSourceAsync(sources[i], progress, sourceProgressBase, sourceProgressSpan, cancellationToken).ConfigureAwait(false);
-            progress.Report(sourceProgressBase + sourceProgressSpan);
+            if (!ReferenceEquals(plugin.Configuration, config))
+                throw new InvalidOperationException("Settings changed. Run YouTube Sync again.");
+            library.Commit(path => _logger.LogWarning("Leaving modified file {Path} in place", path));
+            progress.Report(100);
+        }
+        catch
+        {
+            library?.SaveWithoutCleanup();
+            throw;
+        }
+        finally
+        {
+            library = null!;
+            gate.Release();
         }
     }
 
     private async Task SyncSourceAsync(
+        PluginConfiguration config,
+        HashSet<string> names,
         SourceDefinition source,
         IProgress<double> progress,
         double sourceProgressBase,
         double sourceProgressSpan,
         CancellationToken cancellationToken)
     {
-        var config = Plugin.Instance!.Configuration;
         var sourceInfo = await _ytDlpService.GetSourceInfoAsync(source.Url, cancellationToken).ConfigureAwait(false);
         var retentionCutoffUtc = config.VideoRetentionDays > 0
             ? DateTime.UtcNow.AddDays(-config.VideoRetentionDays)
@@ -100,13 +118,16 @@ public class SyncService
             : source.ThumbnailUrl;
         var posterUrl = sourceInfo?.PosterUrl ?? thumbnailUrl;
 
-        var sourceDir = Path.Combine(config.LibraryBasePath, SyncSeasonLayout.SanitizeFileName(name));
+        var folder = SyncSeasonLayout.SanitizeFileName(name).Trim();
+        if (folder is "" or "." or ".." || !names.Add(folder))
+            throw new InvalidOperationException("Every source needs a distinct, valid folder name.");
+        var sourceDir = Path.Combine(config.LibraryBasePath, folder);
 
         _logger.LogInformation("Starting sync for source '{Name}'", name);
 
         var maxEntryScanCount = GetMaxEntryScanCount(config.VideoRetentionDays, config.MaxVideosPerSource);
         var playlistDiscoveryLimit = GetPlaylistDiscoveryLimit(config.RecentPlaylistsToKeep);
-    var playlistVideoLimit = GetPlaylistVideoLimit(config.MaxVideosPerSource);
+        var playlistVideoLimit = GetPlaylistVideoLimit(config.MaxVideosPerSource);
 
         if (isChannelPlaylistFeed)
         {
@@ -161,7 +182,7 @@ public class SyncService
             }
         }
 
-        Directory.CreateDirectory(sourceDir);
+        library.EnsureDirectory(sourceDir);
         await WriteSourceMetadataAsync(
                 source,
                 sourceDir,
@@ -180,8 +201,6 @@ public class SyncService
             name);
 
         var videos = new ConcurrentBag<VideoMetadata>();
-        var desiredVideoDirectories = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
-        var desiredSeasonDirectories = new ConcurrentDictionary<string, byte>(StringComparer.OrdinalIgnoreCase);
         var metadataProcessed = 0;
 
         await Parallel.ForEachAsync(
@@ -235,12 +254,6 @@ public class SyncService
                             ? sourceDir
                             : Path.Combine(sourceDir, seasonFolder);
                         var videoDir = Path.Combine(parentDir, SyncSeasonLayout.BuildVideoFolderName(metadata.Title, metadata.VideoId));
-
-                        desiredVideoDirectories.TryAdd(videoDir, 0);
-                        if (!string.IsNullOrEmpty(seasonFolder))
-                        {
-                            desiredSeasonDirectories.TryAdd(parentDir, 0);
-                        }
 
                         await WriteVideoShellAsync(metadata, videoDir, config.JellyfinBaseUrl, innerCancellationToken)
                             .ConfigureAwait(false);
@@ -297,7 +310,7 @@ public class SyncService
 
                         await WriteVideoFilesAsync(
                                 video,
-                                source.Mode,
+                                source,
                                 seasonNumber,
                                 episodeNumber,
                                 videoDir,
@@ -322,12 +335,6 @@ public class SyncService
                 })
             .ConfigureAwait(false);
 
-        CleanupObsoleteContent(
-            sourceDir,
-            source.Mode,
-            new HashSet<string>(desiredSeasonDirectories.Keys, StringComparer.OrdinalIgnoreCase),
-            new HashSet<string>(desiredVideoDirectories.Keys, StringComparer.OrdinalIgnoreCase));
-
         _logger.LogInformation("Completed sync for source '{Name}'", name);
     }
 
@@ -344,16 +351,16 @@ public class SyncService
 
         var title = string.IsNullOrWhiteSpace(video.Title) ? video.VideoId : video.Title;
         var safeName = SyncSeasonLayout.SanitizeFileName(title);
-        Directory.CreateDirectory(videoDir);
+        library.EnsureDirectory(videoDir);
 
         var strmPath = Path.Combine(videoDir, $"{safeName}.strm");
         var resolverUrl = $"{jellyfinBaseUrl.TrimEnd('/')}/YouTubeSync/resolve/{video.VideoId}";
-        return await WriteTextFileIfChangedAsync(strmPath, resolverUrl, cancellationToken).ConfigureAwait(false);
+        return await library.WriteAsync(strmPath, resolverUrl, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task WriteVideoFilesAsync(
         VideoMetadata video,
-        SourceMode sourceMode,
+        SourceDefinition source,
         int? seasonNumber,
         int? episodeNumber,
         string videoDir,
@@ -373,7 +380,7 @@ public class SyncService
         }
 
         var safeName = SyncSeasonLayout.SanitizeFileName(title);
-        Directory.CreateDirectory(videoDir);
+        library.EnsureDirectory(videoDir);
 
         var strmPath = Path.Combine(videoDir, $"{safeName}.strm");
         var nfoPath = Path.Combine(videoDir, $"{safeName}.nfo");
@@ -384,10 +391,10 @@ public class SyncService
         var strmWritten = await WriteVideoShellAsync(video, videoDir, jellyfinBaseUrl, cancellationToken).ConfigureAwait(false);
         _logger.LogDebug(strmWritten ? "Updated {StrmPath}" : "Kept existing {StrmPath}", strmPath);
 
-        var nfo = sourceMode == SourceMode.Movies
+        var nfo = source.Mode == SourceMode.Movies
             ? SyncNfoBuilder.BuildMovieVideoNfo(video, sourceName, thumbFileName)
             : SyncNfoBuilder.BuildEpisodeNfo(video, sourceName, seasonNumber, episodeNumber, thumbFileName);
-        await WriteTextFileIfChangedAsync(nfoPath, nfo, cancellationToken).ConfigureAwait(false);
+        await library.WriteAsync(nfoPath, nfo, cancellationToken, source.ParentalRating).ConfigureAwait(false);
 
         await DownloadArtworkAsync(video.ThumbnailUrl, videoDir, ["folder", "poster"], cancellationToken).ConfigureAwait(false);
     }
@@ -398,8 +405,9 @@ public class SyncService
     /// </summary>
     private Task DownloadArtworkAsync(string imageUrl, string directory, IReadOnlyList<string> baseNames, CancellationToken cancellationToken)
     {
+        library.KeepArtwork(directory, baseNames);
         var httpClient = _httpClientFactory.CreateClient(NamedClient.Default);
-        return SyncArtworkHelper.DownloadArtworkAsync(httpClient, _logger, imageUrl, directory, baseNames, cancellationToken);
+        return SyncArtworkHelper.DownloadArtworkAsync(httpClient, _logger, library, imageUrl, directory, baseNames, cancellationToken);
     }
 
     private async Task WriteSourceMetadataAsync(
@@ -430,7 +438,7 @@ public class SyncService
             ? SyncNfoBuilder.BuildTvShowNfo(source, name, description, folderFileName, posterFileName, bannerFileName, playlistSeasonDefinitions)
             : SyncNfoBuilder.BuildCollectionNfo(source, name, description, folderFileName, posterFileName);
 
-        await WriteTextFileIfChangedAsync(nfoPath, content, cancellationToken).ConfigureAwait(false);
+        await library.WriteAsync(nfoPath, content, cancellationToken, source.ParentalRating).ConfigureAwait(false);
 
         var artworkDownloads = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
         SyncArtworkHelper.AddArtworkTarget(artworkDownloads, thumbnailUrl, "folder");
@@ -468,7 +476,7 @@ public class SyncService
             var seasonTitle = SelectSeasonTitle(source, seasonVideos, seasonGroup.Key);
             var (folderUrl, posterUrl) = SelectSeasonArtwork(source, seasonVideos);
 
-            Directory.CreateDirectory(seasonDir);
+            library.EnsureDirectory(seasonDir);
 
             var seasonArtworkDownloads = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
             SyncArtworkHelper.AddArtworkTarget(seasonArtworkDownloads, folderUrl, "folder");
@@ -487,23 +495,8 @@ public class SyncService
                 ? string.Empty
                 : SyncArtworkHelper.GetArtworkFileName(folderUrl, "folder");
             var seasonNfo = SyncNfoBuilder.BuildSeasonNfo(sourceName, seasonTitle, seasonNumber, posterFileName, folderFileName);
-            await WriteTextFileIfChangedAsync(seasonNfoPath, seasonNfo, cancellationToken).ConfigureAwait(false);
+            await library.WriteAsync(seasonNfoPath, seasonNfo, cancellationToken, source.ParentalRating).ConfigureAwait(false);
         }
-    }
-
-    private static async Task<bool> WriteTextFileIfChangedAsync(string filePath, string content, CancellationToken cancellationToken)
-    {
-        if (File.Exists(filePath))
-        {
-            var existingContent = await File.ReadAllTextAsync(filePath, cancellationToken).ConfigureAwait(false);
-            if (string.Equals(existingContent, content, StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        await File.WriteAllTextAsync(filePath, content, Encoding.UTF8, cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     private static string GetString(JsonNode? node, string key)
@@ -697,96 +690,6 @@ public class SyncService
         return seasonVideos[0].PublishedUtc is DateTime publishedUtc
             ? publishedUtc.Year.ToString(System.Globalization.CultureInfo.InvariantCulture)
             : seasonFolderName;
-    }
-
-    private void CleanupObsoleteContent(
-        string sourceDir,
-        SourceMode sourceMode,
-        HashSet<string> desiredSeasonDirectories,
-        HashSet<string> desiredVideoDirectories)
-    {
-        DeleteLegacyRootVideoFiles(sourceDir);
-
-        if (sourceMode == SourceMode.Movies)
-        {
-            foreach (var directory in Directory.EnumerateDirectories(sourceDir))
-            {
-                if (!desiredVideoDirectories.Contains(directory))
-                {
-                    TryDeleteDirectory(directory);
-                }
-            }
-
-            return;
-        }
-
-        foreach (var seasonDirectory in Directory.EnumerateDirectories(sourceDir))
-        {
-            if (!Path.GetFileName(seasonDirectory).StartsWith("Season ", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (!desiredSeasonDirectories.Contains(seasonDirectory))
-            {
-                TryDeleteDirectory(seasonDirectory);
-                continue;
-            }
-
-            foreach (var videoDirectory in Directory.EnumerateDirectories(seasonDirectory))
-            {
-                if (!desiredVideoDirectories.Contains(videoDirectory))
-                {
-                    TryDeleteDirectory(videoDirectory);
-                }
-            }
-        }
-
-        DeleteLegacySeasonPosterAliases(sourceDir);
-    }
-
-    private static void DeleteLegacySeasonPosterAliases(string sourceDir)
-    {
-        foreach (var filePath in Directory.EnumerateFiles(sourceDir, "season*-poster.*"))
-        {
-            File.Delete(filePath);
-        }
-    }
-
-    private static void DeleteLegacyRootVideoFiles(string sourceDir)
-    {
-        foreach (var filePath in Directory.EnumerateFiles(sourceDir))
-        {
-            var fileName = Path.GetFileName(filePath);
-            if (fileName.Equals("tvshow.nfo", StringComparison.OrdinalIgnoreCase)
-                || fileName.Equals("movie.nfo", StringComparison.OrdinalIgnoreCase)
-                || fileName.StartsWith("folder.", StringComparison.OrdinalIgnoreCase)
-                || fileName.StartsWith("poster.", StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            if (fileName.EndsWith(".strm", StringComparison.OrdinalIgnoreCase)
-                || fileName.EndsWith(".nfo", StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(filePath);
-            }
-        }
-    }
-
-    private void TryDeleteDirectory(string directoryPath)
-    {
-        try
-        {
-            if (Directory.Exists(directoryPath))
-            {
-                Directory.Delete(directoryPath, recursive: true);
-            }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogDebug(ex, "Failed to delete obsolete synced directory {DirectoryPath}", directoryPath);
-        }
     }
 
     private void ReportPhaseProgress(

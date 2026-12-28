@@ -26,8 +26,11 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
     public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer)
         : base(applicationPaths, xmlSerializer)
     {
+        InventoryDirectory = System.IO.Path.Combine(applicationPaths.DataPath, "YouTubeSync-inventory");
         Instance = this;
     }
+
+    internal string InventoryDirectory { get; }
 
     /// <inheritdoc />
     public override string Name => "YouTubeSync";

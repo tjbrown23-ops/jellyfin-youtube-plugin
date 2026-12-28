@@ -51,7 +51,7 @@ dotnet publish Jellyfin.Plugin.YouTubeSync/Jellyfin.Plugin.YouTubeSync.csproj \
 ```
 
 - Needs the .NET 10 SDK. Jellyfin packages are referenced with `ExcludeAssets=runtime`, so only `Jellyfin.Plugin.YouTubeSync.dll` + `meta.json` are deployed.
-- There is **no test project and no linter config**. Check your changes by building, and for behavioural changes run the smoke checklist in `local-testing/README.md`.
+- Run `dotnet run --project tests/Layout.csproj -c Release`. Check your changes by building, and for behavioural changes run the smoke checklist in `local-testing/README.md`.
 - Build outputs (`bin/`, `obj/`, `publish/`) and local test state (`.local/`) are git-ignored.
 
 ## Local testing
@@ -83,7 +83,7 @@ Do not hand-edit `manifest.json` version entries or bump `meta.json` for a relea
 - **Accessing config**: services read `Plugin.Instance?.Configuration` at call time and do not inject it, so changes made in the dashboard take effect without a restart.
 - **yt-dlp calls** go through `YtDlpService`. Pass arguments with `ProcessStartInfo.ArgumentList`, never a concatenated string. On failure, log and return `null` instead of throwing.
 - **File writes during sync** use `WriteTextFileIfChangedAsync`, which skips identical content to avoid triggering Jellyfin rescans. Artwork is only downloaded when it is missing.
-- **On-disk layout** (series mode): `{LibraryBasePath}/{Source Name}/Season {YYYY}/{Title} [{videoId}]/{Title}.strm|.nfo|poster.*`. Standalone playlists use Season 01 in playlist order. For the channel "Playlists" feed, seasons are `Season NN` (one per playlist). In movies mode there are no season folders. `CleanupObsoleteContent` deletes video folders that are no longer wanted, so changes to folder naming affect existing user libraries.
+- **On-disk layout** (series mode): `{LibraryBasePath}/{Source Name}/Season {YYYY}/{Title} [{videoId}]/{Title}.strm|.nfo|poster.*`. Standalone playlists use Season 01 in playlist order. For the channel "Playlists" feed, seasons are `Season NN` (one per playlist). In movies mode there are no season folders. `ManagedLibrary` removes only unchanged tracked files and prunes empty parents, so changes to folder naming affect existing user libraries.
 - **Naming**: the UI says "Simple"/"Enhanced" playback. In code these are the direct resolve path and "managed transcoding" (`AllowManagedTranscoding`, `ManagedTranscodeService`). Managed transcoding must always fall back to the direct resolve path when it cannot start.
 - **Style**: file-scoped namespaces, nullable enabled, `ConfigureAwait(false)` on awaits, `_camelCase` private fields, XML doc comments on public members, structured logging templates (`{VideoId}`, not string interpolation).
 - **Commits**: conventional prefixes (`feat:`, `fix:`, `chore:`).

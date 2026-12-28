@@ -153,6 +153,23 @@
                 </div>
 
                 <div class="inputContainer">
+                    <select is="emby-select" id="editRating" label="Parental rating">
+                        <option value="">No plugin rating</option>
+                        <option value="TV-Y">TV-Y</option>
+                        <option value="TV-Y7">TV-Y7</option>
+                        <option value="TV-G">TV-G</option>
+                        <option value="TV-PG">TV-PG</option>
+                        <option value="TV-14">TV-14</option>
+                        <option value="TV-MA">TV-MA</option>
+                        <option value="G">G</option>
+                        <option value="PG">PG</option>
+                        <option value="PG-13">PG-13</option>
+                        <option value="R">R</option>
+                        <option value="NC-17">NC-17</option>
+                    </select>
+                    <div class="fieldDescription">Applies to the show, seasons and videos on sync. Refresh metadata and verify child access after changes.</div>
+                </div>
+                <div class="inputContainer">
                     <input is="emby-input" type="text" id="editSourceDescription" label="Description (optional)" />
                     <div class="fieldDescription">Optional text stored with this channel or playlist.</div>
                 </div>

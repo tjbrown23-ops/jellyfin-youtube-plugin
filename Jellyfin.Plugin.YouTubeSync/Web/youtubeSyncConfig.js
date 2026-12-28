@@ -45,6 +45,7 @@ export default function (view) {
                 + '<div style="font-weight:600;">' + escapeHtml(s.Name || s.Id) + '</div>'
                 + '<div class="fieldDescription" style="margin:0;">'
                 + escapeHtml(contentType)
+                + (s.ParentalRating ? ' &bull; ' + escapeHtml(s.ParentalRating) : '')
                 + (feed ? ' &bull; ' + escapeHtml(feed) : '')
                 + ' &bull; ' + escapeHtml(appearance) + ' &bull; '
                 + escapeHtml(s.Id)
@@ -67,6 +68,7 @@ export default function (view) {
 
         list.querySelectorAll('[data-delidx]').forEach(function (btn) {
             btn.addEventListener('click', function () {
+                if (!window.confirm('Remove this source? After you save, the next successful sync will clean up its tracked files.')) return;
                 sources.splice(parseInt(this.dataset.delidx, 10), 1);
                 renderSources();
             });
@@ -87,6 +89,7 @@ export default function (view) {
         view.querySelector('#editSourceType').value = s.Type;
         view.querySelector('#editSourceFeed').value = s.Feed || 'Videos';
         view.querySelector('#editSourceMode').value = s.Mode;
+        view.querySelector('#editRating').value = s.ParentalRating || '';
         view.querySelector('#editSourceDescription').value = s.Description;
         updateFeedVisibility();
 
@@ -183,6 +186,7 @@ export default function (view) {
                     ? view.querySelector('#editSourceFeed').value
                     : 'Videos',
                 Mode: view.querySelector('#editSourceMode').value,
+                ParentalRating: view.querySelector('#editRating').value,
                 Description: description
             };
 

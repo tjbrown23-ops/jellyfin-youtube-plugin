@@ -57,3 +57,11 @@ dotnet publish Jellyfin.Plugin.YouTubeSync/Jellyfin.Plugin.YouTubeSync.csproj \
 ```
 
 Copy the resulting DLL and `meta.json` into your Jellyfin plugins folder and restart.
+
+## Playlist management from v1.1.1
+
+Back up Jellyfin and the generated library. Run **YouTube Sync** successfully once with existing sources before editing or deleting them. The library root must be an existing dedicated directory. Give every source a different name.
+
+Choose **Parental rating** on each source, save, then run **YouTube Sync** and scan the library. The plugin writes both mpaa and customrating to local NFO files. **No plugin rating** leaves the tags out. Jellyfin can retain manual ratings or locked metadata. Verify ratings and playback with both accounts before allowing child access. A renamed source can lose its Jellyfin watch history.
+
+Removing or renaming a source retires unchanged tracked files on the next successful sync, even for the final source. The inventory is stored under Jellyfin's data directory in YouTubeSync-inventory. Existing matching shortcuts and metadata are adopted. Pre-upgrade artwork, untracked files, modified files and old folders removed before the first inventory may remain. Review these manually. A conflicting output file stops sync. Move the conflicting file outside the library after reviewing it, then retry. Keep the inventory with your backups.

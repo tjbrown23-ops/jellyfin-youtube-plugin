@@ -26,6 +26,7 @@ internal static class SyncArtworkHelper
     public static async Task DownloadArtworkAsync(
         HttpClient httpClient,
         ILogger logger,
+        ManagedLibrary library,
         string imageUrl,
         string directory,
         IReadOnlyList<string> baseNames,
@@ -65,7 +66,7 @@ internal static class SyncArtworkHelper
                 }
 
                 var targetPath = Path.Combine(directory, baseName + extension);
-                await File.WriteAllBytesAsync(targetPath, bytes, cancellationToken).ConfigureAwait(false);
+                await library.CreateArtworkAsync(targetPath, bytes, cancellationToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)

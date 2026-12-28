@@ -56,6 +56,9 @@ public class SourceDefinition
     /// <summary>Gets or sets how playlist content is structured inside Jellyfin.</summary>
     public SourceMode Mode { get; set; } = SourceMode.Series;
 
+    /// <summary>Optional rating to write on all items in this source.</summary>
+    public string ParentalRating { get; set; } = string.Empty;
+
     /// <summary>Gets or sets the human-readable display name used as the folder name.</summary>
     public string Name { get; set; } = string.Empty;
 
