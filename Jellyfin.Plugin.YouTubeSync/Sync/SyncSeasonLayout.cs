@@ -71,27 +71,14 @@ internal static class SyncSeasonLayout
             return video.PlaylistSeasonNumber;
         }
 
-        return video.PublishedUtc?.Year;
+        return source.Type == SourceType.Playlist ? 1 : video.PublishedUtc?.Year;
     }
 
     public static string GetSeasonFolderName(VideoMetadata video, SourceDefinition source)
     {
-        if (source.Mode == SourceMode.Movies)
-        {
-            return string.Empty;
-        }
-
-        if (source.Type == SourceType.Channel && source.Feed == ChannelFeed.Playlists)
-        {
-            if (video.PlaylistSeasonNumber is not int playlistSeasonNumber)
-            {
-                return string.Empty;
-            }
-
-            return $"Season {playlistSeasonNumber:00}";
-        }
-
-        return video.PublishedUtc is DateTime date ? $"Season {date.Year}" : string.Empty;
+        return GetSeasonNumber(video, source) is int season
+            ? $"Season {season:00}"
+            : string.Empty;
     }
 
     public static string BuildVideoFolderName(string title, string videoId)

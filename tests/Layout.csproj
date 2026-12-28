@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Jellyfin.Plugin.YouTubeSync/Sync/SyncSeasonLayout.cs" />
+    <Compile Include="../Jellyfin.Plugin.YouTubeSync/Configuration/SourceDefinition.cs" />
+    <Compile Include="../Jellyfin.Plugin.YouTubeSync/Metadata/VideoMetadata.cs" />
+  </ItemGroup>
+</Project>

@@ -9,7 +9,7 @@ The plugin syncs metadata and artwork from YouTube into your library and streams
 Add the plugin repository in Jellyfin under **Dashboard → Plugins → Repositories → +** :
 
 ```
-https://raw.githubusercontent.com/martinceresa/jellyfin-youtube-plugin/main/manifest.json
+https://raw.githubusercontent.com/tjbrown23-ops/jellyfin-youtube-plugin/main/manifest.json
 ```
 
 Then install **YouTubeSync** from the plugin catalogue and restart Jellyfin.
@@ -28,7 +28,9 @@ Then install **YouTubeSync** from the plugin catalogue and restart Jellyfin.
 4. Click **+ Add Channel or Playlist**, paste a YouTube URL, give it a name, and save.
 5. The sync task runs automatically every 6 hours. You can also trigger it manually from **Dashboard → Scheduled Tasks**.
 
-After sync, your YouTube content appears in Jellyfin organised by channel, season (year), and episode — complete with artwork and metadata.
+Standalone playlists in series mode use one season in YouTube order. Repeated video IDs appear once at their first position. Publication dates are retained. Channels and movie sources keep their existing layouts.
+
+Before upgrading, back up the generated library and Jellyfin data. The first sync replaces year folders with Season 01. Rescan the library and check watch history and parental ratings on both accounts before allowing kids access.
 
 ## Playback modes
 
@@ -55,4 +57,3 @@ dotnet publish Jellyfin.Plugin.YouTubeSync/Jellyfin.Plugin.YouTubeSync.csproj \
 ```
 
 Copy the resulting DLL and `meta.json` into your Jellyfin plugins folder and restart.
-

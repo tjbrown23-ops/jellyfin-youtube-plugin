@@ -151,6 +151,15 @@ public class SyncService
             entries = await _playlistFeedExpander.ExpandAsync(entries, playlistSeasonDefinitions, playlistVideoLimit, cancellationToken)
                 .ConfigureAwait(false);
         }
+        else if (source.Type == SourceType.Playlist && source.Mode == SourceMode.Series)
+        {
+            // Capture playlist order before parallel metadata lookups. One file per video ID.
+            entries = entries.DistinctBy(entry => GetString(entry, "id"), StringComparer.Ordinal).ToList();
+            for (var index = 0; index < entries.Count; index++)
+            {
+                entries[index]["__playlist_episode_number"] = index + 1;
+            }
+        }
 
         Directory.CreateDirectory(sourceDir);
         await WriteSourceMetadataAsync(
@@ -678,6 +687,11 @@ public class SyncService
                 .Select(video => video.PlaylistTitle)
                 .FirstOrDefault(title => !string.IsNullOrWhiteSpace(title))
                 ?? seasonFolderName;
+        }
+
+        if (source.Type == SourceType.Playlist)
+        {
+            return "Season 1";
         }
 
         return seasonVideos[0].PublishedUtc is DateTime publishedUtc
