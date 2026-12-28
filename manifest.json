@@ -8,6 +8,14 @@
     "owner": "martinceresa",
     "versions": [
       {
+        "version": "1.1.1.0",
+        "changelog": "Release 1.1.1.0",
+        "targetAbi": "12.1.0.0",
+        "sourceUrl": "https://github.com/tjbrown23-ops/jellyfin-youtube-plugin/releases/download/v1.1.1/jellyfin-youtubesync_1.1.1.zip",
+        "checksum": "22df4dca6baa40f1096096459647a79f",
+        "timestamp": "2026-12-28T22:33:05Z"
+      },
+      {
         "version": "1.1.0.0",
         "changelog": "Release 1.1.0.0",
         "targetAbi": "12.1.0.0",
