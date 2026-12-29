@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text;
+using System.Text.RegularExpressions;
 using Jellyfin.Plugin.YouTubeSync.Configuration;
 using Jellyfin.Plugin.YouTubeSync.Metadata;
 
@@ -10,6 +11,22 @@ namespace Jellyfin.Plugin.YouTubeSync.Sync;
 
 internal static class SyncSeasonLayout
 {
+    private static readonly Regex EpisodeTag = new(
+        @"[Ss]([0-9]+)[Ee]([0-9]+)", RegexOptions.NonBacktracking);
+
+    private static (int Season, int? Episode) PlaylistPosition(VideoMetadata video)
+    {
+        var match = EpisodeTag.Match(video.Title ?? string.Empty);
+        if (match.Success &&
+            int.TryParse(match.Groups[1].ValueSpan, out var season) &&
+            int.TryParse(match.Groups[2].ValueSpan, out var episode) && episode > 0)
+        {
+            return (season, episode);
+        }
+
+        return (1, null);
+    }
+
     public static Dictionary<int, Dictionary<string, int>> BuildSeasonEpisodeCounters(
         IReadOnlyList<VideoMetadata> videos,
         SourceDefinition source)
@@ -31,9 +48,23 @@ internal static class SyncSeasonLayout
                 .ThenBy(video => video.Title, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            for (var index = 0; index < ordered.Count; index++)
+            // Reserve explicit slots first. The earliest playlist entry wins a tie.
+            var used = new HashSet<int>();
+            if (source.Type == SourceType.Playlist)
             {
-                seasonEpisodes[ordered[index].SyncId] = index + 1;
+                foreach (var video in ordered)
+                {
+                    if (PlaylistPosition(video).Episode is int number && used.Add(number))
+                        seasonEpisodes.Add(video.SyncId, number);
+                }
+            }
+
+            var next = 1;
+            foreach (var video in ordered)
+            {
+                if (seasonEpisodes.ContainsKey(video.SyncId)) continue;
+                while (used.Contains(next)) next++;
+                seasonEpisodes[video.SyncId] = next++;
             }
 
             counters[seasonGroup.Key] = seasonEpisodes;
@@ -71,7 +102,7 @@ internal static class SyncSeasonLayout
             return video.PlaylistSeasonNumber;
         }
 
-        return source.Type == SourceType.Playlist ? 1 : video.PublishedUtc?.Year;
+        return source.Type == SourceType.Playlist ? PlaylistPosition(video).Season : video.PublishedUtc?.Year;
     }
 
     public static string GetSeasonFolderName(VideoMetadata video, SourceDefinition source)

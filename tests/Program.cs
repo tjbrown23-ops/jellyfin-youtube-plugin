@@ -20,6 +20,36 @@ void Check(SourceDefinition source, int? number, string folder)
 Check(playlist, 1, "Season 01");
 Check(new SourceDefinition { Type = SourceType.Playlist, Mode = SourceMode.Movies }, null, "");
 Check(new SourceDefinition { Type = SourceType.Channel, Mode = SourceMode.Series }, 2016, "Season 2016");
+var mixed = new (string Title, int Season, int Episode)[]
+{
+    ("Ordinary video", 1, 2),
+    ("Show S01E10 - finale", 1, 10),
+    ("s1e1", 1, 1),
+    ("Series_S02E05_HD", 2, 5),
+    ("Repeated S2e5", 2, 2),
+    ("s02E01 first", 2, 1),
+    ("Other 2x08 (2026)", 1, 3),
+    ("S4E7", 4, 7),
+    ("S01E10 duplicate", 1, 4),
+    ("S00E03 special", 0, 3),
+    ("Season 6 Episode 2", 1, 5),
+    ("S999999999999E02", 1, 6)
+};
+var items = new VideoMetadata[mixed.Length];
+for (int i = 0; i < items.Length; i++)
+    items[i] = new VideoMetadata { Title = mixed[i].Title, SyncId = i.ToString(), PlaylistEpisodeNumber = i + 1 };
+Array.Reverse(items);
+var map = SyncSeasonLayout.BuildSeasonEpisodeCounters(items, playlist);
+foreach (var item in items)
+{
+    var expected = mixed[int.Parse(item.SyncId)];
+    if (SyncSeasonLayout.GetSeasonFolderName(item, playlist) != $"Season {expected.Season:00}" ||
+        SyncSeasonLayout.GetEpisodeNumber(item, map, playlist) != expected.Episode || item.Title != expected.Title)
+        throw new Exception("Playlist marker mismatch: " + expected.Title);
+}
+second.Title = "Channel S02E09";
+Check(new SourceDefinition { Type = SourceType.Channel, Mode = SourceMode.Series }, 2016, "Season 2016");
+Check(new SourceDefinition { Type = SourceType.Playlist, Mode = SourceMode.Movies }, null, "");
 second.PlaylistSeasonNumber = 4;
 Check(new SourceDefinition { Type = SourceType.Channel, Feed = ChannelFeed.Playlists, Mode = SourceMode.Series }, 4, "Season 04");
 Console.WriteLine("Layout checks passed");

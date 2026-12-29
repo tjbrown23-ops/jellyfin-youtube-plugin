@@ -684,7 +684,7 @@ public class SyncService
 
         if (source.Type == SourceType.Playlist)
         {
-            return "Season 1";
+            return $"Season {SyncSeasonLayout.GetSeasonNumber(seasonVideos[0], source)}";
         }
 
         return seasonVideos[0].PublishedUtc is DateTime publishedUtc

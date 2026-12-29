@@ -28,9 +28,9 @@ Then install **YouTubeSync** from the plugin catalogue and restart Jellyfin.
 4. Click **+ Add Channel or Playlist**, paste a YouTube URL, give it a name, and save.
 5. The sync task runs automatically every 6 hours. You can also trigger it manually from **Dashboard → Scheduled Tasks**.
 
-Standalone playlists in series mode use one season in YouTube order. Repeated video IDs appear once at their first position. Publication dates are retained. Channels and movie sources keep their existing layouts.
+Standalone playlists in series mode read the first S01E10-style marker anywhere in each title, including s1e2 and S4E7. Season 0 is for specials. Episode numbers must be positive. Untagged videos use Season 1. Explicit slots are reserved first. The first video in playlist order keeps a duplicate number and later copies take the lowest available slot in that season. Unnumbered videos fill gaps in playlist order. Repeated video IDs appear once at their first position. Publication dates are retained. Channels and movie sources keep their existing layouts.
 
-Before upgrading, back up the generated library and Jellyfin data. The first sync replaces year folders with Season 01. Rescan the library and check watch history and parental ratings on both accounts before allowing kids access.
+Before upgrading, back up the generated library and Jellyfin data. The first sync can move numbered videos to new season folders and renumber mixed playlists. Rescan the library and check watch history and parental ratings on both accounts before allowing kids access.
 
 ## Playback modes
 
